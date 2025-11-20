@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+    <title>Ultra 3D Football Mobile</title>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #111; 
+            font-family: 'Segoe UI', sans-serif; 
+            touch-action: none; /* Prevent browser zoom/scroll */
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        
+        /* --- Landscape Enforcer --- */
+        #landscape-lock {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: #000;
+            color: white;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+            text-align: center;
+        }
+        #landscape-lock svg { width: 64px; height: 64px; margin-bottom: 20px; fill: white; animation: rotate-phone 2s infinite; }
+        @media (orientation: portrait) {
+            #landscape-lock { display: flex; }
+        }
+        @keyframes rotate-phone {
+            0%, 10% { transform: rotate(0deg); }
+            40%, 60% { transform: rotate(90deg); }
+            90%, 100% { transform: rotate(0deg); }
+        }
+
+        /* --- HUD --- */
+        #game-ui {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+        }
+
+        #scoreboard {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 10px 30px;
+            border-radius: 30px;
+            display: flex;
+            gap: 30px;
+            font-size: 24px;
+            font-weight: 800;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            border: 2px solid rgba(255,255,255,0.1);
+            backdrop-filter: blur(5px);
+        }
+        .red { color: #ff4d4d; text-shadow: 0 0 10px rgba(255, 77, 77, 0.5); }
+        .blue { color: #4da6ff; text-shadow: 0 0 10px rgba(77, 166, 255, 0.5); }
+
+        #message-overlay {
+            position: absolute;
+            top: 40%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 8vw;
+            font-weight: 900;
+            color: #fff;
+            text-shadow: 0 5px 20px rgba(0,0,0,0.8);
+            opacity: 0;
+            transition: opacity 0.3s, transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            pointer-events: none;
+            white-space: nowrap;
+        }
+
+        /* --- Mobile Controls --- */
+        .touch-zone {
+            position: absolute;
+            bottom: 20px;
+            pointer-events: auto;
+        }
+
+        /* Joystick */
+        #joystick-area {
+            left: 40px;
+            width: 150px;
+            height: 150px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 50%;
+            border: 2px solid rgba(255,255,255,0.2);
+            touch-action: none;
+        }
+        #joystick-knob {
+            position: absolute;
+            top: 50%; left: 50%;
+            width: 60px; height: 60px;
+            background: rgba(255,255,255,0.8);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 15px rgba(255,255,255,0.3);
+            transition: transform 0.1s; /* Smooth return */
+        }
+
+        /* Action Buttons */
+        #actions-area {
+            right: 40px;
+            display: flex;
+            gap: 20px;
+            align-items: flex-end;
+        }
+        .action-btn {
+            width: 70px; height: 70px;
+            border-radius: 50%;
+            background: rgba(0, 0, 0, 0.6);
+            border: 2px solid rgba(255,255,255,0.3);
+            color: white;
+            font-weight: bold;
+            font-size: 14px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            user-select: none;
+            active: scale(0.95);
+            transition: all 0.1s;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            text-transform: uppercase;
+        }
+        .action-btn:active {
+            background: rgba(255,255,255,0.3);
+            transform: scale(0.9);
+        }
+        #btn-shoot { width: 90px; height: 90px; background: rgba(255, 50, 50, 0.6); font-size: 18px; }
+        #btn-pass { background: rgba(50, 100, 255, 0.6); margin-bottom: 30px; }
+        #btn-sprint { background: rgba(255, 180, 0, 0.6); }
+
+        /* Power Bar */
+        #power-container {
+            position: absolute;
+            bottom: 130px;
+            right: 85px; /* Above shoot button */
+            width: 100px;
+            height: 10px;
+            background: rgba(0,0,0,0.8);
+            border-radius: 5px;
+            overflow: hidden;
+            display: none;
+            pointer-events: none;
+        }
+        #power-bar { width: 0%; height: 100%; background: linear-gradient(90deg, #ffcc00, #ff3300); }
+
+    </style>
+</head>
+<body>
+
+<!-- Landscape Enforcer -->
+<div id="landscape-lock">
+    <svg viewBox="0 0 24 24"><path d="M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z"/></svg>
+    <h2>Please Rotate Device</h2>
+    <p>This game requires landscape mode for the best experience.</p>
+</div>
+
+<!-- Game UI -->
+<div id="game-ui">
+    <div id="scoreboard">
+        <div class="team-score red">RED <span id="score-red">0</span></div>
+        <div style="color: rgba(255,255,255,0.5);">vs</div>
+        <div class="team-score blue"><span id="score-blue">0</span> BLUE</div>
+    </div>
+
+    <div id="message-overlay">GOAL!</div>
+
+    <div id="power-container">
+        <div id="power-bar"></div>
+    </div>
+
+    <!-- Controls -->
+    <div id="joystick-area" class="touch-zone">
+        <div id="joystick-knob"></div>
+    </div>
+
+    <div id="actions-area" class="touch-zone">
+        <div class="action-btn" id="btn-pass">Pass</div>
+        <div class="action-btn" id="btn-shoot">Shoot</div>
+        <div class="action-btn" id="btn-sprint">Sprint</div>
+    </div>
+</div>
+
+<!-- Three.js Import -->
+<script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+    }
+  }
+</script>
+
+<script type="module">
+    import * as THREE from 'three';
+
+    // --- Constants & Physics Config ---
+    const CONFIG = {
+        FIELD_WIDTH: 110,
+        FIELD_LENGTH: 170,
+        PLAYER_SPEED: 22.0, // Units per second
+        SPRINT_MULT: 1.6,
+        BALL_FRICTION: 0.975, // Air resistance
+        BALL_ROLL_FRICTION: 0.96, // Ground resistance
+        GRAVITY: 35.0,
+        KICK_POWER: 60.0,
+        DRIBBLE_DIST: 3.0,
+        AI_REACT_TIME: 0.1,
+        CAM_SMOOTH: 0.08
+    };
+    
+    const TEAM_RED = 0;
+    const TEAM_BLUE = 1;
+    
+    // --- State ---
+    let scene, camera, renderer, clock;
+    let ball;
+    let players = [];
+    let activePlayer = null; 
+    let scores = { red: 0, blue: 0 };
+    let gameState = 'PLAYING'; // PLAYING, GOAL, RESETTING
+    
+    // Input State
+    const input = {
+        move: new THREE.Vector2(), // x, y from joystick (-1 to 1)
+        sprint: false,
+        shoot: false,
+        pass: false,
+        shootPower: 0,
+        isCharging: false
+    };
+
+    // --- Initialization ---
+    function init() {
+        clock = new THREE.Clock();
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1e1e1e);
+        scene.fog = new THREE.Fog(0x1e1e1e, 50, 250);
+
+        // Camera Setup
+        camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 500);
+        camera.position.set(60, 70, 0); // Broadcast View
+
+        // Renderer
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // Cap pixel ratio for performance
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.body.appendChild(renderer.domElement);
+
+        // Lights
+        const amb = new THREE.AmbientLight(0xffffff, 0.7);
+        scene.add(amb);
+        
+        const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+        sun.position.set(-50, 100, 20);
+        sun.castShadow = true;
+        sun.shadow.mapSize.width = 2048;
+        sun.shadow.mapSize.height = 2048;
+        sun.shadow.camera.near = 0.5;
+        sun.shadow.camera.far = 500;
+        sun.shadow.camera.left = -100;
+        sun.shadow.camera.right = 100;
+        sun.shadow.camera.top = 100;
+        sun.shadow.camera.bottom = -100;
+        scene.add(sun);
+
+        // Assets
+        createPitch();
+        createStadium();
+        createBall();
+        resetMatch();
+
+        // Listeners
+        setupTouchControls();
+        setupKeyboardControls(); // Retain for debugging/desktop
+        window.addEventListener('resize', onWindowResize);
+
+        animate();
+    }
+
+    // --- Environment ---
+    function createPitch() {
+        // High Res Grass
+        const canvas = document.createElement('canvas');
+        canvas.width = 1024; canvas.height = 1024;
+        const ctx = canvas.getContext('2d');
+        
+        // Base
+        ctx.fillStyle = '#2e8b57'; ctx.fillRect(0,0,1024,1024);
+        
+        // Mown Stripes
+        ctx.fillStyle = 'rgba(0,0,0,0.05)';
+        const stripeW = 1024/14;
+        for(let i=0; i<14; i+=2) ctx.fillRect(0, i*stripeW, 1024, stripeW);
+
+        // White Lines
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        ctx.lineWidth = 15;
+        ctx.beginPath();
+        ctx.rect(20, 20, 984, 984); // Border
+        ctx.moveTo(20, 512); ctx.lineTo(1004, 512); // Center
+        ctx.stroke();
+        
+        ctx.beginPath();
+        ctx.arc(512, 512, 100, 0, Math.PI*2); // Circle
+        ctx.stroke();
+
+        // Goals Area (Approximated)
+        ctx.strokeRect(362, 20, 300, 150); // Top box
+        ctx.strokeRect(362, 854, 300, 150); // Bottom box
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        
+        const geo = new THREE.PlaneGeometry(CONFIG.FIELD_WIDTH, CONFIG.FIELD_LENGTH);
+        const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, metalness: 0.1 });
+        const floor = new THREE.Mesh(geo, mat);
+        floor.rotation.x = -Math.PI/2;
+        floor.receiveShadow = true;
+        scene.add(floor);
+    }
+
+    function createStadium() {
+        // Simple stands
+        const geo = new THREE.BoxGeometry(CONFIG.FIELD_WIDTH + 40, 10, CONFIG.FIELD_LENGTH + 40);
+        const mat = new THREE.MeshStandardMaterial({ color: 0x333333 });
+        const stand = new THREE.Mesh(geo, mat);
+        stand.position.y = -5.1;
+        scene.add(stand);
+
+        // Goals
+        const goalGeo = new THREE.BoxGeometry(24, 8, 2);
+        const goalMat = new THREE.MeshStandardMaterial({color: 0xffffff});
+        
+        const g1 = new THREE.Mesh(goalGeo, goalMat); g1.position.set(0, 4, -CONFIG.FIELD_LENGTH/2 - 1);
+        const g2 = new THREE.Mesh(goalGeo, goalMat); g2.position.set(0, 4, CONFIG.FIELD_LENGTH/2 + 1);
+        
+        scene.add(g1); scene.add(g2);
+    }
+
+    function createBall() {
+        const geo = new THREE.SphereGeometry(0.6, 32, 32);
+        // Procedural Soccer Texture
+        const canvas = document.createElement('canvas');
+        canvas.width = 256; canvas.height = 128;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0,0,256,128);
+        ctx.fillStyle = '#222';
+        ctx.beginPath(); ctx.arc(64, 64, 30, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(192, 64, 30, 0, Math.PI*2); ctx.fill();
+        
+        const tex = new THREE.CanvasTexture(canvas);
+        const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4 });
+        
+        ball = new THREE.Mesh(geo, mat);
+        ball.castShadow = true;
+        
+        // Physics Props
+        ball.velocity = new THREE.Vector3();
+        ball.radius = 0.6;
+        ball.onGround = true;
+        
+        scene.add(ball);
+    }
+
+    // --- Player Class ---
+    class Player {
+        constructor(team, role, startPos) {
+            this.team = team;
+            this.role = role;
+            this.startPos = startPos.clone();
+            this.position = startPos.clone();
+            this.velocity = new THREE.Vector3();
+            this.targetPos = null; // For AI
+            
+            // Visuals
+            const group = new THREE.Group();
+            
+            // Jersey Color
+            const color = team === TEAM_RED ? 0xd63031 : 0x0984e3;
+            const mat = new THREE.MeshStandardMaterial({ color: color, roughness: 0.6 });
+            
+            // Simplified Humanoid
+            const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.7, 1.4, 4, 8), mat);
+            torso.position.y = 1.4;
+            torso.castShadow = true;
+            group.add(torso);
+            
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.7, 0.7), new THREE.MeshStandardMaterial({color: 0xffdab9}));
+            head.position.y = 2.6;
+            group.add(head);
+
+            // Selection Ring
+            const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.2, 32), new THREE.MeshBasicMaterial({ color: 0xf1c40f, opacity: 0, transparent: true }));
+            ring.rotation.x = -Math.PI/2;
+            ring.position.y = 0.05;
+            group.add(ring);
+            this.ring = ring;
+
+            scene.add(group);
+            this.mesh = group;
+        }
+
+        update(dt) {
+            // Apply Physics
+            this.position.addScaledVector(this.velocity, dt);
+            
+            // Friction
+            this.velocity.multiplyScalar(Math.max(0, 1 - 6 * dt));
+            
+            // Bounds
+            const hw = CONFIG.FIELD_WIDTH/2;
+            const hl = CONFIG.FIELD_LENGTH/2;
+            this.position.x = Math.max(-hw, Math.min(hw, this.position.x));
+            this.position.z = Math.max(-hl, Math.min(hl, this.position.z));
+
+            // Update Mesh
+            this.mesh.position.copy(this.position);
+            
+            // Rotation (Face movement)
+            if (this.velocity.lengthSq() > 0.1) {
+                const angle = Math.atan2(this.velocity.x, this.velocity.z);
+                // Smooth rotation
+                const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), angle);
+                this.mesh.quaternion.slerp(q, 10 * dt);
+            }
+
+            // Ring Visibility
+            this.ring.material.opacity = (this === activePlayer) ? 0.8 : 0;
+            
+            // Bounce animation
+            if (this.velocity.length() > 1) {
+                this.mesh.children[0].position.y = 1.4 + Math.sin(clock.getElapsedTime() * 15) * 0.1;
+            }
+        }
+    }
+
+    // --- Game Management ---
+    function resetMatch() {
+        // Clear old
+        players.forEach(p => scene.remove(p.mesh));
+        players = [];
+        
+        // Create Teams (4-4-2 approx)
+        const form = [
+            {r:'GK', x:0, z:75},
+            {r:'DEF', x:-20, z:55}, {r:'DEF', x:20, z:55}, {r:'DEF', x:-8, z:60}, {r:'DEF', x:8, z:60},
+            {r:'MID', x:-25, z:30}, {r:'MID', x:25, z:30}, {r:'MID', x:-10, z:35}, {r:'MID', x:10, z:35},
+            {r:'FWD', x:-6, z:5}, {r:'FWD', x:6, z:5}
+        ];
+
+        // Red (User) - Attacking UP (-z)
+        form.forEach(p => players.push(new Player(TEAM_RED, p.r, new THREE.Vector3(p.x, 0, p.z))));
+        
+        // Blue (AI) - Attacking DOWN (+z)
+        form.forEach(p => players.push(new Player(TEAM_BLUE, p.r, new THREE.Vector3(-p.x, 0, -p.z))));
+
+        activePlayer = players[9]; // FWD
+        resetBall();
+    }
+
+    function resetBall() {
+        ball.position.set(0, 5, 0); // Drop ball
+        ball.velocity.set(0, 0, 0);
+        gameState = 'PLAYING';
+        document.getElementById('message-overlay').style.opacity = '0';
+    }
+
+    // --- Input Handling ---
+    function setupTouchControls() {
+        const joystick = document.getElementById('joystick-area');
+        const knob = document.getElementById('joystick-knob');
+        let joyCenterX, joyCenterY;
+
+        // Joystick Logic
+        joystick.addEventListener('pointerdown', e => {
+            e.preventDefault();
+            const rect = joystick.getBoundingClientRect();
+            joyCenterX = rect.left + rect.width/2;
+            joyCenterY = rect.top + rect.height/2;
+            updateJoystick(e);
+            joystick.setPointerCapture(e.pointerId);
+            
+            joystick.addEventListener('pointermove', updateJoystick);
+            joystick.addEventListener('pointerup', endJoystick);
+        });
+
+        function updateJoystick(e) {
+            const dx = e.clientX - joyCenterX;
+            const dy = e.clientY - joyCenterY;
+            const dist = Math.min(Math.sqrt(dx*dx + dy*dy), 50); // Max radius 50
+            const angle = Math.atan2(dy, dx);
+            
+            // Visual update
+            knob.style.transform = `translate(-50%, -50%) translate(${Math.cos(angle)*dist}px, ${Math.sin(angle)*dist}px)`;
+            
+            // Input update (Normalized -1 to 1)
+            input.move.x = Math.cos(angle) * (dist/50);
+            input.move.y = Math.sin(angle) * (dist/50);
+        }
+
+        function endJoystick(e) {
+            knob.style.transition = 'transform 0.2s';
+            knob.style.transform = `translate(-50%, -50%)`;
+            setTimeout(() => knob.style.transition = 'none', 200);
+            input.move.set(0,0);
+            joystick.removeEventListener('pointermove', updateJoystick);
+        }
+
+        // Buttons
+        const btnShoot = document.getElementById('btn-shoot');
+        const btnSprint = document.getElementById('btn-sprint');
+        const btnPass = document.getElementById('btn-pass');
+        const powerUI = document.getElementById('power-container');
+        const powerBar = document.getElementById('power-bar');
+
+        // Shoot Charge
+        btnShoot.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            input.isCharging = true;
+            input.shootPower = 0;
+            powerUI.style.display = 'block';
+        });
+        
+        btnShoot.addEventListener('pointerup', (e) => {
+            e.preventDefault();
+            input.isCharging = false;
+            input.shoot = true; // Trigger shot frame
+            powerUI.style.display = 'none';
+        });
+
+        btnSprint.addEventListener('pointerdown', (e) => { e.preventDefault(); input.sprint = true; });
+        btnSprint.addEventListener('pointerup', (e) => { e.preventDefault(); input.sprint = false; });
+
+        btnPass.addEventListener('pointerdown', (e) => { e.preventDefault(); input.pass = true; });
+    }
+
+    function setupKeyboardControls() {
+        window.addEventListener('keydown', e => {
+            if(e.key === 'ArrowUp') input.move.y = -1;
+            if(e.key === 'ArrowDown') input.move.y = 1;
+            if(e.key === 'ArrowLeft') input.move.x = -1;
+            if(e.key === 'ArrowRight') input.move.x = 1;
+            if(e.code === 'Space') { input.isCharging = true; document.getElementById('power-container').style.display = 'block'; }
+            if(e.key === 'Shift') input.sprint = true;
+            if(e.key === 'x') input.pass = true;
+        });
+        window.addEventListener('keyup', e => {
+            if(['ArrowUp','ArrowDown'].includes(e.key)) input.move.y = 0;
+            if(['ArrowLeft','ArrowRight'].includes(e.key)) input.move.x = 0;
+            if(e.code === 'Space') { 
+                input.isCharging = false; 
+                input.shoot = true;
+                document.getElementById('power-container').style.display = 'none'; 
+            }
+            if(e.key === 'Shift') input.sprint = false;
+        });
+    }
+
+    // --- Main Logic ---
+    
+    function update(dt) {
+        if (gameState !== 'PLAYING') return;
+
+        // 1. Handle Input & User Player
+        if (activePlayer) {
+            const speed = input.sprint ? CONFIG.PLAYER_SPEED * CONFIG.SPRINT_MULT : CONFIG.PLAYER_SPEED;
+            
+            // Apply Input Force
+            if (input.move.lengthSq() > 0.01) {
+                activePlayer.velocity.x += input.move.x * speed * dt * 4;
+                activePlayer.velocity.z += input.move.y * speed * dt * 4;
+            }
+
+            // Cap Speed
+            const curSpeed = activePlayer.velocity.length();
+            if (curSpeed > speed) activePlayer.velocity.multiplyScalar(speed / curSpeed);
+
+            // Pass / Switch
+            if (input.pass) {
+                switchPlayer();
+                input.pass = false;
+            }
+            
+            // Shoot Charge
+            if (input.isCharging) {
+                input.shootPower = Math.min(input.shootPower + dt * 100, 100); // 0 to 100
+                document.getElementById('power-bar').style.width = input.shootPower + '%';
+            }
+            
+            // Shoot Trigger
+            if (input.shoot) {
+                attemptKick(activePlayer);
+                input.shoot = false;
+            }
+        }
+
+        // 2. AI Update
+        updateAI(dt);
+
+        // 3. Physics Steps (Sub-stepping for stability)
+        const steps = 4;
+        const subDt = dt / steps;
+        for(let i=0; i<steps; i++) {
+            updatePhysics(subDt);
+        }
+
+        // 4. Camera
+        updateCamera(dt);
+    }
+
+    function updatePhysics(dt) {
+        // Gravity
+        if (ball.position.y > ball.radius) {
+            ball.velocity.y -= CONFIG.GRAVITY * dt;
+            ball.onGround = false;
+        } else {
+            if (!ball.onGround && Math.abs(ball.velocity.y) > 2) {
+                ball.velocity.y *= -0.6; // Bounce
+            } else {
+                ball.position.y = ball.radius;
+                ball.velocity.y = 0;
+                ball.onGround = true;
+            }
+        }
+
+        // Friction
+        const friction = ball.onGround ? CONFIG.BALL_ROLL_FRICTION : CONFIG.BALL_FRICTION;
+        ball.velocity.x *= Math.pow(friction, dt * 60); // Frame-rate independent friction
+        ball.velocity.z *= Math.pow(friction, dt * 60);
+
+        // Move Ball
+        ball.position.addScaledVector(ball.velocity, dt);
+
+        // Pitch Bounds (Bounce or Goal)
+        const hw = CONFIG.FIELD_WIDTH/2;
+        const hl = CONFIG.FIELD_LENGTH/2;
+
+        if (Math.abs(ball.position.x) > hw - ball.radius) {
+            ball.velocity.x *= -0.7;
+            ball.position.x = Math.sign(ball.position.x) * (hw - ball.radius);
+        }
+
+        if (Math.abs(ball.position.z) > hl) {
+            if (Math.abs(ball.position.x) < 12 && ball.position.y < 8) {
+                handleGoal();
+            } else {
+                ball.velocity.z *= -0.7;
+                ball.position.z = Math.sign(ball.position.z) * hl;
+            }
+        }
+
+        // Player Collisions
+        players.forEach(p => {
+            p.update(dt); // Move players here
+            
+            // Collision
+            const dist = p.position.distanceTo(ball.position);
+            if (dist < 1.5) {
+                // Simple Dribble physics
+                const diff = new THREE.Vector3().subVectors(ball.position, p.position);
+                diff.y = 0;
+                diff.normalize();
+                
+                // Push ball slightly
+                ball.velocity.addScaledVector(diff, 15 * dt);
+                // Transfer player momentum
+                ball.velocity.addScaledVector(p.velocity, 0.5 * dt);
+            }
+        });
+        
+        // Ball Spin Visuals
+        ball.rotation.x += ball.velocity.z * dt;
+        ball.rotation.z -= ball.velocity.x * dt;
+    }
+
+    function attemptKick(player) {
+        const dist = player.position.distanceTo(ball.position);
+        if (dist > 3.0) return; // Too far
+
+        const power = Math.max(20, input.shootPower); // Min power 20
+        
+        // Direction: Player facing + Slight adjustment towards goal
+        const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(player.mesh.quaternion);
+        
+        // If near goal, auto-aim slightly
+        // (Simplification for mobile playability)
+        
+        // Add Velocity
+        const force = dir.multiplyScalar(power * 0.8);
+        force.y = power * 0.25; // Lift
+        
+        ball.velocity.copy(force);
+        input.shootPower = 0;
+    }
+
+    function switchPlayer() {
+        // Find closest Red player to ball
+        let bestP = null;
+        let minD = Infinity;
+        players.filter(p => p.team === TEAM_RED && p !== activePlayer).forEach(p => {
+            const d = p.position.distanceTo(ball.position);
+            if (d < minD) { minD = d; bestP = p; }
+        });
+        if (bestP) activePlayer = bestP;
+    }
+
+    function updateAI(dt) {
+        const ballP = ball.position;
+
+        players.forEach(p => {
+            if (p === activePlayer) return;
+
+            // Target Selection
+            let target = new THREE.Vector3();
+            
+            if (p.team === TEAM_BLUE) {
+                // AI Logic
+                const distToBall = p.position.distanceTo(ballP);
+                
+                // If ball is on AI side, defend/chase
+                if (ballP.z > 0 || distToBall < 30) {
+                    // Goalkeeper
+                    if (p.role === 'GK') {
+                        target.set(Math.max(-10, Math.min(10, ballP.x)), 0, CONFIG.FIELD_LENGTH/2 - 5);
+                    } 
+                    // Field Players
+                    else {
+                        // Simple flocking to ball
+                        if (distToBall < 25) target.copy(ballP);
+                        else {
+                            // Return to formation relative to ball
+                            target.set(-p.startPos.x, 0, Math.min(ballP.z + 20, CONFIG.FIELD_LENGTH/2 - 20));
+                        }
+                    }
+                } else {
+                    // Relax formation
+                    target.set(-p.startPos.x, 0, -p.startPos.z);
+                }
+            } else {
+                // Teammate AI (Red)
+                // Maintain formation relative to ball Z
+                target.set(p.startPos.x, 0, ballP.z + (p.startPos.z - 50));
+                target.z = Math.max(-CONFIG.FIELD_LENGTH/2, Math.min(CONFIG.FIELD_LENGTH/2, target.z));
+            }
+
+            // Move towards target
+            const diff = new THREE.Vector3().subVectors(target, p.position);
+            const dist = diff.length();
+            if (dist > 1) {
+                diff.normalize();
+                // Acceleration
+                const speed = (p.team === TEAM_BLUE && dist < 20) ? CONFIG.PLAYER_SPEED * 1.1 : CONFIG.PLAYER_SPEED * 0.8;
+                p.velocity.x += diff.x * speed * dt * 2;
+                p.velocity.z += diff.z * speed * dt * 2;
+                
+                // Cap
+                const cur = p.velocity.length();
+                if (cur > speed) p.velocity.multiplyScalar(speed/cur);
+            } else {
+                p.velocity.multiplyScalar(0.9); // Stop
+            }
+        });
+    }
+
+    function updateCamera(dt) {
+        if (!activePlayer) return;
+
+        // Focus point: Between player and ball
+        const focusX = (activePlayer.position.x * 0.7 + ball.position.x * 0.3);
+        const focusZ = (activePlayer.position.z * 0.7 + ball.position.z * 0.3);
+
+        // Target Position
+        const tx = focusX * 0.4 + 40; // Slight side offset
+        const ty = 50;
+        const tz = focusZ * 0.8;
+
+        // Smooth Lerp
+        camera.position.x += (tx - camera.position.x) * CONFIG.CAM_SMOOTH;
+        camera.position.y += (ty - camera.position.y) * CONFIG.CAM_SMOOTH;
+        camera.position.z += (tz - camera.position.z) * CONFIG.CAM_SMOOTH;
+        
+        camera.lookAt(focusX * 0.5, 0, focusZ * 0.5);
+    }
+
+    function handleGoal() {
+        if (gameState !== 'PLAYING') return;
+        gameState = 'GOAL';
+        
+        const msg = document.getElementById('message-overlay');
+        
+        if (ball.position.z < 0) {
+            scores.blue++;
+            msg.innerText = "BLUE SCORES!";
+            msg.style.color = "#4da6ff";
+        } else {
+            scores.red++;
+            msg.innerText = "RED SCORES!";
+            msg.style.color = "#ff4d4d";
+        }
+        
+        document.getElementById('score-red').innerText = scores.red;
+        document.getElementById('score-blue').innerText = scores.blue;
+        
+        msg.style.opacity = '1';
+        msg.style.transform = 'translate(-50%, -50%) scale(1.2)';
+
+        setTimeout(resetBall, 3000);
+    }
+
+    function onWindowResize() {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.1); // Cap dt for safety
+        update(dt);
+        renderer.render(scene, camera);
+    }
+
+    init();
+
+</script>
+</body>
+</html>
